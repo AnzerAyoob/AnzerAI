@@ -1,10 +1,12 @@
 import argparse
 import json
 import os
+from pathlib import Path
 
-from anzerai_client.api import Client, ClientError
+from anzerai_client.api import Client, ClientError, wait_execution
+from anzerai_client.delivery import deliver, read_result_document
 from anzerai_client.github import get_workflow_token
-from anzerai_client.snapshot import read_snapshot
+from anzerai_client.snapshot import build_snapshot, read_snapshot, write_snapshot
 
 
 def main() -> int:
@@ -27,7 +29,7 @@ def main() -> int:
     enqueue = commands.add_parser("enqueue-github")
     enqueue.add_argument("receipt_id")
     enqueue.add_argument("--delay-seconds", type=int, default=0)
-    for name in ("infer-github", "analyze-github"):
+    for name in ("infer-github", "analyze-github", "execute-github"):
         infer = commands.add_parser(name)
         infer.add_argument("receipt_id")
         infer.add_argument(
@@ -41,7 +43,7 @@ def main() -> int:
         )
         infer.add_argument("--timeout", type=int, default=10)
         infer.add_argument("--temperature", type=float)
-        if name == "analyze-github":
+        if name in ("analyze-github", "execute-github"):
             infer.add_argument("--task", required=True)
             infer.add_argument("--context", required=True)
     for command in (
@@ -53,10 +55,54 @@ def main() -> int:
         "cancel-inference-github",
         "analysis-github",
         "cancel-analysis-github",
+        "execution-github",
+        "cancel-execution-github",
     ):
         status = commands.add_parser(command)
         status.add_argument("job_id")
+    snapshot = commands.add_parser("snapshot-write")
+    snapshot.add_argument("--repository", required=True)
+    snapshot.add_argument("--repository-id", required=True, type=int)
+    snapshot.add_argument("--owner-id", required=True, type=int)
+    snapshot.add_argument("--revision", required=True)
+    snapshot.add_argument("--output", required=True)
+    waiting = commands.add_parser("wait-execution-github")
+    waiting.add_argument("job_id")
+    waiting.add_argument("--timeout-seconds", type=int, default=900)
+    waiting.add_argument("--poll-seconds", type=float, default=3)
+    delivery = commands.add_parser("deliver-github")
+    delivery.add_argument("job_id")
+    delivery.add_argument("--result", required=True)
     args = parser.parse_args()
+    if args.command == "snapshot-write":
+        try:
+            document = build_snapshot(
+                Path.cwd(),
+                args.repository,
+                args.repository_id,
+                args.owner_id,
+                args.revision,
+                skip=(args.output,),
+            )
+            totals = sum(item["size"] for item in document["files"])
+            write_snapshot(args.output, document)
+        except (ClientError, OSError) as error:
+            parser.exit(1, f"anzerai: {error}\n")
+        print(json.dumps({"files": len(document["files"]), "bytes": totals}))
+        return 0
+    if args.command == "deliver-github":
+        try:
+            document = read_result_document(args.result)
+            outcome = deliver(
+                document,
+                args.job_id,
+                os.environ.get("GITHUB_TOKEN", ""),
+                repository=os.environ.get("GITHUB_REPOSITORY", ""),
+            )
+        except ClientError as error:
+            parser.exit(1, f"anzerai: {error}\n")
+        print(json.dumps(outcome))
+        return 0
     try:
         github = args.command.endswith("-github")
         token = (
@@ -69,6 +115,7 @@ def main() -> int:
             token,
             allow_loopback_http=args.allow_loopback_http,
             github=github,
+            api_key=os.environ.get("ANZERAI_API_KEY", "") if github else "",
         )
         if args.command.startswith("submit"):
             job = client.submit(
@@ -79,7 +126,7 @@ def main() -> int:
             )
         elif args.command == "enqueue-github":
             job = client.enqueue(args.receipt_id, args.delay_seconds)
-        elif args.command in ("infer-github", "analyze-github"):
+        elif args.command in ("infer-github", "analyze-github", "execute-github"):
             generation = {
                 "provider": args.provider,
                 "model": args.model,
@@ -96,15 +143,31 @@ def main() -> int:
                     task=args.task,
                     context=read_snapshot(args.context),
                 )
+            elif args.command == "execute-github":
+                job = client.enqueue_execution(
+                    args.receipt_id,
+                    generation,
+                    key,
+                    task=args.task,
+                    context=read_snapshot(args.context),
+                )
             else:
                 job = client.enqueue_inference(args.receipt_id, generation, key)
         elif args.command in ("analysis-github", "cancel-analysis-github"):
             job = client.analysis(
                 args.job_id, cancel=args.command == "cancel-analysis-github"
             )
+        elif args.command in ("execution-github", "cancel-execution-github"):
+            job = client.execution(
+                args.job_id, cancel=args.command == "cancel-execution-github"
+            )
         elif args.command in ("inference-github", "cancel-inference-github"):
             job = client.inference(
                 args.job_id, cancel=args.command == "cancel-inference-github"
+            )
+        elif args.command == "wait-execution-github":
+            job = wait_execution(
+                client, args.job_id, args.timeout_seconds, args.poll_seconds
             )
         elif args.command == "job-github":
             job = client.job(args.job_id)
@@ -115,6 +178,8 @@ def main() -> int:
     except ClientError as error:
         parser.exit(1, f"anzerai: {error}\n")
     print(json.dumps(job))
+    if args.command == "wait-execution-github" and job["job"]["status"] != "succeeded":
+        return 1
     return 0
 
 

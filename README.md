@@ -2,7 +2,7 @@
 
 AnzerAI is the MIT-licensed public client for a separate private service. The client submits GitHub issue and pull request references over a versioned JSON API.
 
-Core validates a manually dispatched GitHub workflow, actor, and target before issuing an admission receipt. A separate request can enqueue a lifecycle-check job, query its status, or request cancellation. This branch is local development work.
+Core validates an approved GitHub workflow run, actor, and target before issuing an admission receipt. The example workflow starts on a manual issue dispatch, the `anzerai` issue label, or an `/anzerai fix` issue comment, then builds a snapshot, requests a patch, and opens a pull request with a branch and commit. This branch is local development work.
 
 - [Set up a GitHub workflow](docs/SETUP.md)
 - [Authorization](docs/AUTHORIZATION.md)
@@ -12,6 +12,8 @@ Core validates a manually dispatched GitHub workflow, actor, and target before i
 - [Inference and analysis protocols](docs/API.md)
 - [Read-only repository analysis](docs/ANALYSIS.md)
 - [Bring your own provider key](docs/BYOK.md)
+- [Public bridge for a private Core](docs/BRIDGE.md)
+- [Issue trigger and pull request delivery](docs/DELIVERY.md)
 - [Legacy development protocol v1](docs/protocol-v1.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Architecture decision](docs/CORE_ARCHITECTURE.md)

@@ -5,6 +5,7 @@ import json
 import math
 import re
 from http.client import HTTPException
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -17,6 +18,7 @@ REPOSITORY = re.compile(r"[a-z0-9][a-z0-9-]{0,38}/[a-z0-9_.-]{1,100}", re.ASCII 
 MAX_RESPONSE_BYTES = 8192
 MAX_INFERENCE_RESPONSE_BYTES = 131072
 PROVIDER_KEY = re.compile(r"[A-Za-z0-9._~-]{8,512}")
+API_KEY = re.compile(r"[A-Za-z0-9_-]{32,128}")
 JOB_STATES = {
     "queued",
     "scheduled",
@@ -52,6 +54,10 @@ JOB_FAILURES = {
     "provider_outcome_unknown",
     "inference_unavailable",
     "credential_unavailable",
+    "invalid_patch",
+    "patch_rejected",
+    "execution_failed",
+    "execution_unavailable",
 }
 
 
@@ -72,6 +78,7 @@ class Client:
         *,
         allow_loopback_http: bool = False,
         github: bool = False,
+        api_key: str = "",
     ):
         try:
             url = urlsplit(endpoint)
@@ -101,9 +108,14 @@ class Client:
         if github:
             if len(token) > 12000 or not OIDC_TOKEN.fullmatch(token):
                 raise ClientError("GitHub Actions OIDC token is required")
+            if api_key and not API_KEY.fullmatch(api_key):
+                raise ClientError("ANZERAI_API_KEY must be a valid bridge key")
         elif not TOKEN.fullmatch(token):
             raise ClientError("ANZERAI_API_KEY must be a valid client credential")
+        elif api_key:
+            raise ClientError("ANZERAI_API_KEY bridge keys require GitHub mode")
         self.github = github
+        self.api_key = api_key
         self.jobs_url = "/v2/jobs" if github else "/v1/jobs"
         self.expected_status = "authorized" if github else "received"
         self.endpoint = f"{url.scheme}://{url.netloc}"
@@ -193,6 +205,25 @@ class Client:
             context=context,
         )
 
+    def enqueue_execution(
+        self,
+        receipt_id: str,
+        generation: dict,
+        provider_key: str,
+        *,
+        task: str,
+        context: dict,
+    ) -> dict:
+        return self._enqueue_provider(
+            "/v6/execution",
+            "repository_patch",
+            receipt_id,
+            generation,
+            provider_key,
+            task=task,
+            context=context,
+        )
+
     def _enqueue_provider(
         self, path, job_type, receipt_id, generation, provider_key, **payload
     ) -> dict:
@@ -225,6 +256,11 @@ class Client:
 
     def analysis(self, job_id: str, *, cancel: bool = False) -> dict:
         return self._provider_job("/v5/analysis", "analysis_plan", job_id, cancel, dict)
+
+    def execution(self, job_id: str, *, cancel: bool = False) -> dict:
+        return self._provider_job(
+            "/v6/execution", "repository_patch", job_id, cancel, dict
+        )
 
     def _provider_job(self, route, job_type, job_id, cancel, result_type) -> dict:
         self._require_lifecycle_id(job_id)
@@ -335,9 +371,11 @@ class Client:
         }
         if provider_key:
             headers["AnzerAI-Provider-Key"] = provider_key
+        if self.api_key:
+            headers["AnzerAI-API-Key"] = self.api_key
         limit = (
             MAX_INFERENCE_RESPONSE_BYTES
-            if path.startswith(("/v4/", "/v5/"))
+            if path.startswith(("/v4/", "/v5/", "/v6/"))
             else MAX_RESPONSE_BYTES
         )
         data = None
@@ -368,7 +406,10 @@ class Client:
             raise ClientError("service response exceeded the size limit")
         try:
             result = json.loads(raw.decode("utf-8"))
-            if provider_key and provider_key in json.dumps(result):
+            encoded = json.dumps(result)
+            if (provider_key and provider_key in encoded) or (
+                self.api_key and self.api_key in encoded
+            ):
                 raise ClientError("service returned an invalid response")
             return result
         except (ValueError, RecursionError):
@@ -388,6 +429,34 @@ class Client:
         ):
             raise ClientError("service returned an invalid job record")
         return job
+
+
+TERMINAL_STATES = {"succeeded", "failed", "cancelled", "expired"}
+
+
+def wait_execution(
+    client: Client,
+    job_id: str,
+    timeout_seconds: float,
+    poll_seconds: float,
+    *,
+    sleep_fn=sleep,
+    clock=monotonic,
+) -> dict:
+    """Poll an execution job until it reaches a terminal state or the deadline."""
+    if type(timeout_seconds) not in (int, float) or not 1 <= timeout_seconds <= 3600:
+        raise ClientError("invalid wait timeout")
+    if type(poll_seconds) not in (int, float) or not 0.1 <= poll_seconds <= 60:
+        raise ClientError("invalid poll interval")
+    deadline = clock() + timeout_seconds
+    while True:
+        result = client.execution(job_id)
+        if result["job"]["status"] in TERMINAL_STATES:
+            return result
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise ClientError("timed out waiting for the execution job")
+        sleep_fn(min(poll_seconds, remaining))
 
 
 def valid_reference(record: dict) -> bool:

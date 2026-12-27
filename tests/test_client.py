@@ -130,6 +130,41 @@ class ClientTests(unittest.TestCase):
         ):
             self.client.submit("example/project", "issue", 7, "key")
 
+    def test_bridge_api_key_header_and_validation(self):
+        key = "k" * 40
+        client = Client(
+            "https://api.example.test",
+            "header.payload.signature",
+            github=True,
+            api_key=key,
+        )
+        with patch.object(
+            client.opener,
+            "open",
+            return_value=Response(JOB | {"status": "authorized"}),
+        ) as send:
+            self.assertEqual(client.status(JOB["id"])["status"], "authorized")
+        request = send.call_args.args[0]
+        self.assertEqual(request.get_header("Anzerai-api-key"), key)
+        self.assertEqual(
+            request.get_header("Authorization"), "Bearer header.payload.signature"
+        )
+        for kwargs in (
+            {"github": True, "api_key": "short"},
+            {"api_key": key},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ClientError):
+                Client(
+                    "https://api.example.test",
+                    "header.payload.signature" if kwargs.get("github") else TOKEN,
+                    **kwargs,
+                )
+        with (
+            patch.object(client.opener, "open", return_value=Response({"echo": key})),
+            self.assertRaises(ClientError),
+        ):
+            client._exchange("/v3/jobs", {"receipt_id": JOB["id"]}, method="POST")
+
     def test_does_not_follow_redirects(self):
         handler = next(
             item for item in self.client.opener.handlers if isinstance(item, NoRedirect)

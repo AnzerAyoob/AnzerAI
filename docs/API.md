@@ -21,3 +21,21 @@ Send POST /v5/analysis with the original workflow's OIDC bearer, receipt_id, gen
 GET /v5/analysis/{id} returns the job, provider/model, usage ledger, and an expiring structured result or null. POST /v5/analysis/{id}/cancel cancels with an empty body. Both require the same workflow identity. Core rechecks live authority for result retrieval. Invalid context or policy budgets return 400, scope or authorization mismatches return 403, foreign jobs return 404, and queue limits return 429. When enabled, submitted content is bounded separately from ordinary inference requests.
 
 See [analysis commands and schema](ANALYSIS.md).
+
+## Repository patch v6
+
+Send `POST /v6/execution` with the original workflow's OIDC bearer, `receipt_id`, `generation`, `task`, and `context`. The body and provider-key rules match v5. Core validates the snapshot, approves the selected unprotected text files, asks the model for a strict unified diff, applies it only in a temporary workspace, then returns a bound artifact. The job type is `repository_patch`.
+
+`GET /v6/execution/{id}` returns the job, provider/model, usage ledger, and an expiring artifact or null. `POST /v6/execution/{id}/cancel` cancels with an empty body. The artifact states `patch_applied`; it never claims the patch is verified or tested. Phase 6 does not create branches or pull requests and does not run repository code.
+
+The client commands are:
+
+~~~sh
+python3.12 -m anzerai_client execute-github RECEIPT_ID --provider gemini --model MODEL --task "Fix the session regression" --context snapshot.json
+python3.12 -m anzerai_client execution-github JOB_ID
+python3.12 -m anzerai_client cancel-execution-github JOB_ID
+~~~
+
+## Issue delivery commands
+
+Phase 8 adds local workflow commands that do not call Core directly for snapshot or delivery steps. `snapshot-write` builds `snapshot.json` from the current checkout. `wait-execution-github` polls a v6 job and prints the final result document. `deliver-github` reads that document, applies the strict patch to baseline files fetched from GitHub at the base revision, verifies all recorded hashes, creates a branch and commit, and opens a pull request with `GITHUB_TOKEN`. See [issue trigger and delivery](DELIVERY.md).

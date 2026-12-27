@@ -1,5 +1,9 @@
 # Security
 
+A [public bridge](BRIDGE.md) can front Core so its address stays private. The bridge checks a per-repository API key and forwards only documented routes. Core still verifies OIDC, actor, workflow, and target; the bridge key is an extra gate, not a replacement. The bridge host sees forwarded provider keys during enqueue.
+
+Phase 8 delivery creates a branch and pull request with the repository's own `GITHUB_TOKEN`. The workflow builds a bounded snapshot from the checked-out revision, and never runs repository code. Delivery re-applies the strict diff to GitHub baseline files fetched at the base revision and checks the SHA-256 hashes from the Core artifact before any write. It refuses changed baselines, unapproved or workflow paths, and existing branches. Merge remains a human decision. See [delivery](DELIVERY.md).
+
 V5 analysis accepts only an explicit text snapshot and matches its declared scope to the original workflow receipt. Inspect the snapshot before submission. Secret filtering is heuristic, and the chosen provider sees selected context. Treat model plans as untrusted proposals. [Analysis setup](ANALYSIS.md)
 
 V4 real-provider submissions require HTTPS and an admitted GitHub workflow. Use a repository secret for the provider key and expose it only to the pinned enqueue step. Results are untrusted text and may expire from the API. See [BYOK](BYOK.md).

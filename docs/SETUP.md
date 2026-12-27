@@ -1,28 +1,29 @@
 # GitHub workflow setup
 
-Use the [manual-dispatch example](../examples/anzerai.yml) after the Core operator provides an HTTPS service origin and a reviewed public client commit is reachable on GitHub.
+Use the [example workflow](../examples/anzerai.yml) after the Core operator provides an HTTPS service origin and a reviewed public client commit is reachable on GitHub. With the [public bridge](BRIDGE.md), the origin is the bridge address.
 
-1. Copy the example to `.github/workflows/anzerai.yml` in the target repository. Set the HTTPS service origin and pin the public client to its reviewed 40-character commit SHA. Keep the input names and `run-name` expression intact.
-2. Put the workflow on the protected default branch and have the Core operator enroll the repository, GitHub App installation, numeric owner and repository IDs, and reviewed caller commit SHA. Update the Core pin when the approved default-branch revision changes. Plan the update with the operator so the new revision is available for dispatch.
-3. In GitHub Actions, open **AnzerAI authorization** and run it from the default branch with a kind and an issue or pull request number. Use a new dispatch for a new submission.
+1. Copy the example to `.github/workflows/anzerai.yml` in the target repository. Set `ANZERAI_API_URL` and pin `ANZERAI_CLIENT_SHA` to the reviewed 40-character commit SHA. Keep the input names and the `run-name` expression intact.
+2. Add repository variables `ANZERAI_PROVIDER` (`gemini` or `openrouter`) and `ANZERAI_MODEL` (an approved model ID). Add the secret `ANZERAI_PROVIDER_API_KEY` with your provider key. When the operator uses the bridge, add the secret `ANZERAI_API_KEY` with your bridge key.
+3. Put the workflow on the protected default branch. Have the Core operator enroll the repository, GitHub App installation, numeric owner and repository IDs, and the workflow file blob SHA (`git hash-object .github/workflows/anzerai.yml`). Normal commits on the default branch keep this pin valid. Any edit to the workflow file needs a new pin.
+4. Trigger work in one of three ways:
+   - In GitHub Actions, open **AnzerAI** and run it with an issue number.
+   - Add the label `anzerai` to an open issue.
+   - Comment `/anzerai fix` on an open issue.
 
-The sample job requests `id-token: write`. This allows the job to obtain an OIDC token. It grants no repository write permission. The client uses the runner-provided `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` to request the fixed audience `urn:anzerai:github-actions:v2`. The sample fetches only the pinned public client revision. Use the job solely for the reviewed submission logic and pass values through environment variables. Do not add code from the target repository or a pull request to the job, or forward repository secrets to it.
+The actor must hold the allowed repository role (owner or admin by default). See [authorization](AUTHORIZATION.md).
 
-The CLI commands in that job are:
+The job requests `id-token: write`, `contents: write` and `pull-requests: write`. It reads the repository at the run revision to build a bounded snapshot, submits the job to the service, waits for the patch result, and opens a pull request. It does not run repository code and does not merge. The provider key is exposed only to the submit step; the `GITHUB_TOKEN` is exposed only to the delivery step. See [delivery](DELIVERY.md).
+
+The CLI commands in the job are:
 
 ~~~sh
-python3.12 -m anzerai_client submit-github --repository "$GITHUB_REPOSITORY" --kind "$TASK_KIND" --number "$TASK_NUMBER"
-python3.12 -m anzerai_client status-github JOB_ID
+python3.12 -m anzerai_client snapshot-write --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --owner-id "$OWNER_ID" --revision "$REVISION" --output snapshot.json
+python3.12 -m anzerai_client submit-github --repository "$GITHUB_REPOSITORY" --kind issue --number "$ISSUE_NUMBER"
+python3.12 -m anzerai_client execute-github RECEIPT_ID --provider "$PROVIDER" --model "$MODEL" --max-output-tokens 2048 --task "$TASK" --context snapshot.json
+python3.12 -m anzerai_client wait-execution-github JOB_ID --timeout-seconds 900 --poll-seconds 3 > result.json
+python3.12 -m anzerai_client deliver-github JOB_ID --result result.json
 ~~~
 
-Receipt status requires an OIDC token from the same first-attempt workflow run and repeats authorization checks. To submit a lifecycle check, use the receipt ID in the same workflow run.
-
-~~~sh
-python3.12 -m anzerai_client enqueue-github RECEIPT_ID
-python3.12 -m anzerai_client job-github JOB_ID
-python3.12 -m anzerai_client cancel-github JOB_ID
-~~~
-
-The example workflow performs admission only. Add the enqueue command in the same trusted workflow if you want a lifecycle check and coordinate the new workflow revision with the Core operator. Use the returned job ID for status and cancellation. See [protocol v3](protocol-v3.md) and the [local development protocol](protocol-v1.md).
+For admission-only or pull request checks, use the earlier commands: `submit-github` with `--kind pull_request` from a manual dispatch, then `enqueue-github`, `job-github`, or `cancel-github`. See [protocol v3](protocol-v3.md), [API](API.md), and the [local development protocol](protocol-v1.md).
 
 [GitHub OIDC reference](https://docs.github.com/en/actions/reference/security/oidc) · [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
