@@ -32,8 +32,9 @@ POST_PATHS = {
     "/v4/inference",
     "/v5/analysis",
     "/v6/execution",
+    "/v7/repair",
 }
-PROVIDER_PATHS = {"/v4/inference", "/v5/analysis", "/v6/execution"}
+PROVIDER_PATHS = {"/v4/inference", "/v5/analysis", "/v6/execution", "/v7/repair"}
 API_KEY_HEADER = "AnzerAI-API-Key"
 BRIDGE_HEADER = "AnzerAI-Bridge"
 PROVIDER_KEY_HEADER = "AnzerAI-Provider-Key"
