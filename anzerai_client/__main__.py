@@ -7,6 +7,11 @@ from anzerai_client.api import Client, ClientError, wait_execution
 from anzerai_client.delivery import deliver, read_result_document
 from anzerai_client.github import get_workflow_token
 from anzerai_client.snapshot import build_snapshot, read_snapshot, write_snapshot
+from anzerai_client.verify import (
+    read_task_file,
+    verify_and_repair,
+    write_document,
+)
 
 
 def main() -> int:
@@ -73,6 +78,20 @@ def main() -> int:
     delivery = commands.add_parser("deliver-github")
     delivery.add_argument("job_id")
     delivery.add_argument("--result", required=True)
+    delivery.add_argument("--verification")
+    verification = commands.add_parser("verify-github")
+    verification.add_argument("job_id")
+    verification.add_argument("--result", required=True)
+    verification.add_argument("--snapshot", required=True)
+    verification.add_argument("--task-file", required=True)
+    verification.add_argument("--source", default=".")
+    verification.add_argument("--verify-command", required=True)
+    verification.add_argument("--max-rounds", type=int, default=2)
+    verification.add_argument("--timeout-seconds", type=float, default=300)
+    verification.add_argument("--repair-timeout-seconds", type=float, default=900)
+    verification.add_argument("--poll-seconds", type=float, default=3)
+    verification.add_argument("--output", required=True)
+    verification.add_argument("--report", required=True)
     args = parser.parse_args()
     if args.command == "snapshot-write":
         try:
@@ -93,16 +112,59 @@ def main() -> int:
     if args.command == "deliver-github":
         try:
             document = read_result_document(args.result)
+            report = (
+                read_result_document(args.verification) if args.verification else None
+            )
             outcome = deliver(
                 document,
                 args.job_id,
                 os.environ.get("GITHUB_TOKEN", ""),
                 repository=os.environ.get("GITHUB_REPOSITORY", ""),
+                verification=report,
             )
         except ClientError as error:
             parser.exit(1, f"anzerai: {error}\n")
         print(json.dumps(outcome))
         return 0
+    if args.command == "verify-github":
+        try:
+            document = read_result_document(args.result)
+            snapshot = read_snapshot(args.snapshot)
+            task = read_task_file(args.task_file)
+            client = Client(
+                os.environ.get("ANZERAI_API_URL", ""),
+                get_workflow_token(os.environ),
+                allow_loopback_http=args.allow_loopback_http,
+                github=True,
+                api_key=os.environ.get("ANZERAI_API_KEY", ""),
+            )
+            provider_key = os.environ.get("ANZERAI_PROVIDER_API_KEY", "")
+            final_document, report = verify_and_repair(
+                document,
+                args.job_id,
+                repository=os.environ.get("GITHUB_REPOSITORY", ""),
+                source=Path(args.source),
+                command=args.verify_command,
+                task=task,
+                snapshot=snapshot,
+                client=client,
+                provider_key=provider_key,
+                max_rounds=args.max_rounds,
+                timeout_seconds=args.timeout_seconds,
+                repair_timeout_seconds=args.repair_timeout_seconds,
+                poll_seconds=args.poll_seconds,
+                secrets=(
+                    provider_key,
+                    client.api_key,
+                    os.environ.get("GITHUB_TOKEN", ""),
+                ),
+            )
+            write_document(args.output, final_document)
+            write_document(args.report, report)
+        except ClientError as error:
+            parser.exit(1, f"anzerai: {error}\n")
+        print(json.dumps(report))
+        return 0 if report["status"] == "passed" else 1
     try:
         github = args.command.endswith("-github")
         token = (

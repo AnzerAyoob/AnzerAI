@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
-from anzerai_client.api import Client, ClientError, NoRedirect
+from anzerai_client.api import JOB_ID, Client, ClientError, NoRedirect
 from anzerai_client.snapshot import PRIVATE_COMPONENTS
 
 API_ORIGIN = "https://api.github.com"
@@ -246,6 +246,18 @@ def validate_artifact(document: dict, job_id: str, repository: str) -> dict:
     hunks = parse_patch(patch)
     if set(hunks) != set(files):
         raise ClientError("patch result files do not match the patch")
+    repair = artifact.get("repair")
+    if repair is not None and (
+        not isinstance(repair, dict)
+        or repair.keys() != {"round", "source_job_id", "failure_digest"}
+        or type(repair["round"]) is not int
+        or not 1 <= repair["round"] <= 10
+        or not isinstance(repair["source_job_id"], str)
+        or not JOB_ID.fullmatch(repair["source_job_id"])
+        or not isinstance(repair["failure_digest"], str)
+        or not SHA256.fullmatch(repair["failure_digest"])
+    ):
+        raise ClientError("invalid patch result artifact")
     return {
         "revision": binding["revision"],
         "files": files,
@@ -254,6 +266,8 @@ def validate_artifact(document: dict, job_id: str, repository: str) -> dict:
         "model": model["model"],
         "digest": digest,
         "number": job["number"],
+        "repair": repair,
+        "patch": patch,
     }
 
 
@@ -298,6 +312,59 @@ class GitHubAPI:
             raise ClientError("GitHub returned invalid JSON") from None
 
 
+def validate_verification(report: object, job_id: str) -> dict:
+    """Check the workflow verification report written by verify-github."""
+    fields = {
+        "version",
+        "status",
+        "job_id",
+        "rounds",
+        "command_sha256",
+        "attempts",
+    }
+    if (
+        not isinstance(report, dict)
+        or report.keys() != fields
+        or type(report["version"]) is not int
+        or report["version"] != 1
+        or report["status"] != "passed"
+        or report["job_id"] != job_id
+        or type(report["rounds"]) is not int
+        or not 0 <= report["rounds"] <= 10
+        or not isinstance(report["command_sha256"], str)
+        or not SHA256.fullmatch(report["command_sha256"])
+        or not isinstance(report["attempts"], list)
+        or not 1 <= len(report["attempts"]) <= 12
+    ):
+        raise ClientError("invalid verification report")
+    for attempt in report["attempts"]:
+        if (
+            not isinstance(attempt, dict)
+            or attempt.keys()
+            != {
+                "round",
+                "job_id",
+                "passed",
+                "exit_code",
+                "timed_out",
+                "duration_seconds",
+            }
+            or type(attempt["round"]) is not int
+            or not 0 <= attempt["round"] <= 10
+            or not isinstance(attempt["job_id"], str)
+            or not JOB_ID.fullmatch(attempt["job_id"])
+            or type(attempt["passed"]) is not bool
+            or not (attempt["exit_code"] is None or type(attempt["exit_code"]) is int)
+            or type(attempt["timed_out"]) is not bool
+            or type(attempt["duration_seconds"]) not in (int, float)
+        ):
+            raise ClientError("invalid verification report")
+    last = report["attempts"][-1]
+    if last["job_id"] != job_id or last["passed"] is not True:
+        raise ClientError("invalid verification report")
+    return report
+
+
 def pull_body(artifact: dict) -> str:
     changed = sorted(artifact["files"])
     lines = [
@@ -306,19 +373,34 @@ def pull_body(artifact: dict) -> str:
         "- Job: " + artifact["job_id"],
         f"- Model: {artifact['model']} ({artifact['provider']})",
         f"- Patch digest: {artifact['digest']}",
-        "- Files changed:",
     ]
+    if artifact.get("repair") is not None:
+        lines.append(
+            "- Repair round: "
+            + str(artifact["repair"]["round"])
+            + " (replacement patch after a failed verification)"
+        )
+    lines.append("- Files changed:")
     lines.extend("  - `" + path + "`" for path in changed)
-    lines.extend(
-        [
-            "",
-            "The patch passed AnzerAI validation against the checked-out snapshot, "
-            "but it was not tested. Review and test before merging.",
-            "",
-            f"Fixes #{artifact['number']}",
-            "",
-        ]
-    )
+    verification = artifact.get("verification")
+    if verification is not None:
+        lines.extend(
+            [
+                "",
+                "The patch passed AnzerAI validation and the workflow verification "
+                f"command after {verification['rounds']} repair round(s). Review the "
+                "change before merging.",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "",
+                "The patch passed AnzerAI validation against the checked-out snapshot, "
+                "but it was not tested. Review and test before merging.",
+            ]
+        )
+    lines.extend(["", f"Fixes #{artifact['number']}", ""])
     return "\n".join(lines)
 
 
@@ -329,6 +411,7 @@ def deliver(
     *,
     repository: str,
     opener=None,
+    verification: dict | None = None,
 ) -> dict:
     if not isinstance(repository, str) or not repository or repository.count("/") != 1:
         raise ClientError("GITHUB_REPOSITORY is required for delivery")
@@ -336,6 +419,10 @@ def deliver(
     if document.keys() != {"job", "provider", "model", "result", "requests"}:
         raise ClientError("invalid patch result document")
     artifact = validate_artifact(document, job_id, repository)
+    if verification is not None:
+        verification = validate_verification(verification, job_id)
+        if verification["rounds"] != (artifact["repair"] or {}).get("round", 0):
+            raise ClientError("verification report does not match the patch result")
     api = GitHubAPI(token, opener)
     root = f"/repos/{repository}"
     info = api.call("GET", root)
@@ -438,7 +525,7 @@ def deliver(
         f"{root}/git/refs",
         {"ref": f"refs/heads/{branch}", "sha": commit["sha"]},
     )
-    artifact = artifact | {"job_id": job_id}
+    artifact = artifact | {"job_id": job_id, "verification": verification}
     pull = api.call(
         "POST",
         f"{root}/pulls",

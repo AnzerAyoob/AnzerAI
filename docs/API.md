@@ -36,6 +36,22 @@ python3.12 -m anzerai_client execution-github JOB_ID
 python3.12 -m anzerai_client cancel-execution-github JOB_ID
 ~~~
 
+## Verification and repair v7
+
+When the workflow verification command fails on the proposed patch, send `POST /v7/repair` with the original workflow OIDC bearer and a JSON body:
+
+- `receipt_id`: the admission receipt of the root job.
+- `source_job_id`: the succeeded `repository_patch` job whose patch failed verification.
+- `task`: the same task text as the root job.
+- `context`: the same base snapshot as the root job.
+- `failure`: bounded verification output. Core masks secret-like text and keeps the last bytes.
+- `previous_patch`: the patch text of the source job.
+- optional `delay_seconds`.
+
+The `AnzerAI-Provider-Key` header carries the provider key again. Core reuses the source job's provider and model preferences. It checks that the task and snapshot match the source job, then asks the model for one complete replacement patch against the same base revision. The route returns a new `repository_patch` job with HTTP 201, or the same repair job with 200. Browse and cancel it with the v6 routes. Each source job has at most `max_repairs` repair children. The client command is `verify-github`. See [delivery](DELIVERY.md).
+
+Errors use `{"error":"code"}`: unknown or foreign source jobs return 404, a changed task or snapshot returns 400 `invalid_request`, a missing or wrong key returns 400 `invalid_credential`, a source job that is not a succeeded patch returns 409 `submission_conflict`, and the repair limit returns 409 `repair_limit`.
+
 ## Issue delivery commands
 
 Phase 8 adds local workflow commands that do not call Core directly for snapshot or delivery steps. `snapshot-write` builds `snapshot.json` from the current checkout. `wait-execution-github` polls a v6 job and prints the final result document. `deliver-github` reads that document, applies the strict patch to baseline files fetched from GitHub at the base revision, verifies all recorded hashes, creates a branch and commit, and opens a pull request with `GITHUB_TOKEN`. See [issue trigger and delivery](DELIVERY.md).
