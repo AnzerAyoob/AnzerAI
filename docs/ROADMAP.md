@@ -12,7 +12,7 @@
 | 7. Testing and self-repair | Complete locally | Workflow verification command on a temporary copy, bounded repair rounds against the same base snapshot (API v7), and verification records in delivery. Live GitHub validation is pending. |
 | 8. GitHub delivery | Complete locally | Issue label and comment triggers admitted by Core, bounded workflow snapshot builder, polling wait command, and branch, commit, and pull request delivery with `GITHUB_TOKEN`. Live GitHub validation is pending. |
 | 9. Markdown task files | Complete locally | A repository markdown file holds the prompt; a push or manual dispatch admits a `task` target, and delivery commits a result markdown file next to the task file and empties the task file in the pull request. Live GitHub validation is pending. |
-| 10. End-to-end and security validation | Pending | Validate the integrated service and its security boundaries. |
-| 11. Deployment readiness | In progress locally | Operational readiness and release checks. Public bridge gateway with per-key rate limit and Core bridge gate are local; hosting and release checks are pending. |
+| 10. End-to-end and security validation | Complete locally | Offline roundtrip covers the markdown task-file flow from task read and snapshot to patch, verification and one bounded repair through the public client CLI. Live GitHub validation is pending. |
+| 11. Deployment readiness | Complete locally | Single-host deployment and onboarding runbook for Core, worker, bridge, HTTPS tunnel and one enrolled repository. Hosting and release checks are pending. |
 
 This roadmap records local development status. See the [architecture decision](CORE_ARCHITECTURE.md) and [Phase 0 audit](REPOSITORY_AUDIT.md).

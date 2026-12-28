@@ -22,15 +22,19 @@ The CLI commands in the job are:
 python3.12 -m anzerai_client snapshot-write --repository "$GITHUB_REPOSITORY" --repository-id "$REPOSITORY_ID" --owner-id "$OWNER_ID" --revision "$REVISION" --output snapshot.json
 python3.12 -m anzerai_client task-read --file "$TASK_FILE" --output task.txt
 python3.12 -m anzerai_client submit-github --repository "$GITHUB_REPOSITORY" --kind issue --number "$ISSUE_NUMBER"
-python3.12 -m anzerai_client execute-github RECEIPT_ID --provider "$PROVIDER" --model "$MODEL" --max-output-tokens 2048 --task "$TASK" --context snapshot.json
+python3.12 -m anzerai_client execute-github RECEIPT_ID --provider "$PROVIDER" --model "$MODEL" --max-output-tokens 2048 --timeout 60 --task "$TASK" --context snapshot.json
 python3.12 -m anzerai_client wait-execution-github JOB_ID --timeout-seconds 900 --poll-seconds 3 > result.json
 python3.12 -m anzerai_client verify-github JOB_ID --result result.json --snapshot snapshot.json --task-file task.txt --source . --verify-command "$ANZERAI_VERIFY_COMMAND" --max-rounds 2 --output result.json --report verification.json
 python3.12 -m anzerai_client deliver-github FINAL_JOB_ID --result result.json --verification verification.json
 ~~~
 
-For a task-file run, use `task-read`, submit with `--kind task --number "$RUN_NUMBER"`, and pass `--summary "$RESULT_FILE" --task-file "$TASK_FILE"` to `deliver-github`. Use `--skip` on `snapshot-write` for the task file and the result file. See [task files](TASK_FILES.md).
+For a task-file run, use `task-read`, submit with `--kind task --number "$RUN_NUMBER"`, and pass `--summary "$RESULT_FILE" --task-file "$TASK_FILE"` to `deliver-github`. Use `--skip` on `snapshot-write` for the task file, the result file, and the `task.txt` and `task.json` helper files. See [task files](TASK_FILES.md).
+
+The example workflow asks for 2048 output tokens and a provider timeout of 60 seconds. The Core operator must enable patch generation and allow these limits. If Core rejects the request with `invalid_inference_config` or `execution_unavailable`, ask the operator to check the execution and inference limits.
 
 `verify-github` is optional. Without `ANZERAI_VERIFY_COMMAND`, skip it and use the original `JOB_ID`.
+
+Common workflow errors: `401 unauthorized` from the bridge means `ANZERAI_API_KEY` is missing or wrong. `403 forbidden` at submit means the actor role, workflow pin, run title, default branch, or App installation does not match the enrollment. `403 model_not_allowed` means `ANZERAI_MODEL` is not on the Core allowlist. `400 invalid_credential` means the provider key is missing or has the wrong format. `429` means the queue or bridge rate limit is full; wait and retry. `409 submission_conflict` means the same run was submitted with different inputs; start a new run.
 
 For admission-only or pull request checks, use the earlier commands: `submit-github` with `--kind pull_request` from a manual dispatch, then `enqueue-github`, `job-github`, or `cancel-github`. See [protocol v3](protocol-v3.md), [API](API.md), and the [local development protocol](protocol-v1.md).
 

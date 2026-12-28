@@ -47,7 +47,7 @@ If a job fails, verification fails after all repair rounds, or delivery stops, n
 The example workflow adds these steps to the issue flow:
 
 1. `task-read --file PATH --output task.txt` checks the markdown path and size, writes the prompt text to `task.txt`, and prints `task_file` and `result_file` as JSON.
-2. `snapshot-write` skips the task file and the result file.
+2. `snapshot-write` skips the task file, the result file, and the local `task.txt` and `task.json` helper files that the workflow writes.
 3. `submit-github --kind task --number RUN_NUMBER` admits the run. Core checks the workflow pin, the actor role, the default branch, and the run title `anzerai-v2:task:RUN_NUMBER`. No issue or pull request is fetched or needed.
 4. `execute-github`, `wait-execution-github` and `verify-github` work as in the issue flow, with the same `task.txt`.
 5. `deliver-github --summary RESULT_FILE --task-file TASK_FILE` commits the patch and the result markdown, empties the task file, then opens the pull request.
