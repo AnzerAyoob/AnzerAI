@@ -1,6 +1,6 @@
 # Issue trigger and pull request delivery
 
-Phase 8 connects the whole path. A label or comment on an issue starts the approved workflow. The workflow collects a snapshot, asks Core for a patch, waits for the result, verifies the patch, then creates a branch and a pull request in the same repository.
+Phase 8 connects the whole path. A label or comment on an issue starts the approved workflow. The workflow collects a snapshot, asks Core for a patch, waits for the result, verifies the patch, then creates a branch and a pull request in the same repository. A [markdown task file](TASK_FILES.md) starts the same path without an issue, adds a result markdown file to the pull request, and empties the task file.
 
 ~~~text
 issue label / comment -> workflow -> bridge -> Core (snapshot, patch, hashes)
@@ -12,15 +12,18 @@ workflow -> branch + commit + pull request (repository GITHUB_TOKEN)
 
 ## Triggers
 
-The [example workflow](../examples/anzerai.yml) starts on three events:
+The [example workflow](../examples/anzerai.yml) starts on four events:
 
-- `workflow_dispatch` with an issue number.
+- `workflow_dispatch` with an issue number or a `task_file` markdown path.
 - `issues` with type `labeled`, when the label name is `anzerai`.
 - `issue_comment` with type `created`, when the comment starts with `/anzerai fix`. Comments on pull requests are ignored.
+- `push` to the default branch that changes the task file path (`anzerai-task.md` in the example).
 
 The job runs only for the default branch, a non-fork repository, the first run attempt, and for comments that start with the exact command text. The workflow file in the approved default-branch revision is the pinned policy, so edit both the workflow and the Core pin together.
 
 Core admits these events only when the GitHub actor has an allowed repository role, the workflow and run match, and the target is an open, unlocked issue. For `issues` and `issue_comment` the run title must declare an issue target. Core reads the run title and live GitHub state, not the comment text or label name. The pinned workflow controls those filters.
+
+For `push` and for a dispatch with a task file, the run title declares `anzerai-v2:task:RUN_NUMBER`. Core admits the run only on the default branch and needs no issue or pull request target. The workflow pins the path filter and the client reads the markdown file; Core treats the task text like an issue body. A push that only empties the task file exits without a Core job. See [task files](TASK_FILES.md).
 
 ## Workflow steps
 
@@ -29,7 +32,7 @@ Core admits these events only when the GitHub actor has an allowed repository ro
 3. `execute-github` submits the patch job with the provider key. The task is the issue title and body, cut to 1900 bytes.
 4. `wait-execution-github` polls until the job reaches `succeeded`, `failed`, `cancelled` or `expired`. It writes the result document to `result.json` and exits nonzero unless the job succeeded.
 5. `verify-github` (optional, when the repository variable `ANZERAI_VERIFY_COMMAND` is set) copies the checkout to a temporary directory outside the repository, applies the patch to that copy, and runs the verification command with a timeout. The command gets a small clean environment without `ANZERAI_*`, `GITHUB_*` or `ACTIONS_*` values. If it fails, the client sends the bounded, masked output to Core as a repair request and waits for the replacement patch. Each round patches and tests a fresh copy from the same base revision. The step writes the final result document and a `verification.json` report, and exits nonzero when verification still fails. The checked-out files are not changed.
-6. `deliver-github` checks the result document, applies the strict patch to each baseline file fetched at the base revision, and compares SHA-256 hashes with the Core artifact. If verification ran, it also checks the report matches the final job and repair round. It then creates one commit and a new branch `anzerai/issue-N-<job8>`, and opens a pull request against the default branch with `Fixes #N`. It never merges.
+6. `deliver-github` checks the result document, applies the strict patch to each baseline file fetched at the base revision, and compares SHA-256 hashes with the Core artifact. If verification ran, it also checks the report matches the final job and repair round. It then creates one commit and a new branch `anzerai/issue-N-<job8>`, and opens a pull request against the default branch with `Fixes #N`. For a task-file job the branch is `anzerai/task-N-<job8>`, the title is `AnzerAI: task #N`, the body has no `Fixes` line, and `--summary` adds the result markdown file and empties the task file in the same commit. It never merges.
 
 ## Delivery checks
 
@@ -60,11 +63,14 @@ Add these GitHub Actions secrets and variables once:
 | `ANZERAI_MODEL` | variable | An approved model ID |
 | `ANZERAI_VERIFY_COMMAND` | variable | Optional shell command that tests the patch, for example `python3 -m unittest discover -s tests` |
 
+| `ANZERAI_TASK_FILE` | variable | Optional markdown task file path for task-file runs, for example `anzerai-task.md` |
+
 The job needs `contents: write`, `pull-requests: write` and `id-token: write`. Keep the job on a GitHub-hosted runner and pin the public client commit. The job reads repository files for the snapshot. It runs repository code only in the optional verification step, on a temporary copy with a clean environment. The provider key is exposed only to the submit and verification steps; the `GITHUB_TOKEN` is exposed only to the delivery step.
 
 ## Limits
 
-- Delivery supports issues only. Pull request targets still use manual dispatch and admission only.
+- Delivery supports issue and task-file targets. Pull request targets still use manual dispatch and admission only.
+- A task-file run adds one result markdown file next to the task file. The path must be a valid markdown path and must not collide with a patched file. The task file is emptied in the pull request so the default branch is ready for the next prompt after merge.
 - Without `ANZERAI_VERIFY_COMMAND`, the patch is validated against a caller-built snapshot and hashes, not tested. Review the pull request before merging.
 - A passing verification command is evidence from the repository's own command, not a guarantee. Review every pull request before merging.
 - Core pins the approved `.github/workflows/anzerai.yml` file by its Git blob SHA. Normal commits on the default branch keep the pin valid. Any edit to that workflow file needs a new pin from the operator.

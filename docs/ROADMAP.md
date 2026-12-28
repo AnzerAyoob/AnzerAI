@@ -15,4 +15,4 @@
 | 10. End-to-end and security validation | Pending | Validate the integrated service and its security boundaries. |
 | 11. Deployment readiness | In progress locally | Operational readiness and release checks. Public bridge gateway with per-key rate limit and Core bridge gate are local; hosting and release checks are pending. |
 
-This roadmap records local development status. See the [architecture decision](CORE_ARCHITECTURE.md) and the [Phase 0 audit](REPOSITORY_AUDIT.md).
+This roadmap records local development status. See the [architecture decision](CORE_ARCHITECTURE.md) and [Phase 0 audit](REPOSITORY_AUDIT.md).
