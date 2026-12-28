@@ -262,6 +262,56 @@ class Client:
             "/v6/execution", "repository_patch", job_id, cancel, dict
         )
 
+    def enqueue_repair(
+        self,
+        receipt_id: str,
+        provider: str,
+        provider_key: str,
+        *,
+        task: str,
+        context: dict,
+        source_job_id: str,
+        failure: str,
+        previous_patch: str,
+    ) -> dict:
+        """Ask Core for one bounded replacement patch after a failed verification."""
+        self._require_lifecycle_id(receipt_id)
+        if not JOB_ID.fullmatch(source_job_id):
+            raise ClientError("invalid source job ID")
+        if (
+            not isinstance(task, str)
+            or not 1 <= len(task.encode("utf-8")) <= 1900
+            or not isinstance(failure, str)
+            or not 1 <= len(failure.encode("utf-8")) <= 16000
+            or not isinstance(previous_patch, str)
+            or not 1 <= len(previous_patch.encode("utf-8")) <= 131072
+            or not isinstance(context, dict)
+        ):
+            raise ClientError("invalid repair request")
+        if provider == "mock" and provider_key:
+            raise ClientError("mock inference uses no provider credential")
+        if provider != "mock" and (
+            not PROVIDER_KEY.fullmatch(provider_key)
+            or not self.endpoint.startswith("https://")
+        ):
+            raise ClientError("provider credentials require HTTPS and a valid key")
+        result = self._exchange(
+            "/v7/repair",
+            {
+                "receipt_id": receipt_id,
+                "source_job_id": source_job_id,
+                "task": task,
+                "context": context,
+                "failure": failure,
+                "previous_patch": previous_patch,
+            },
+            provider_key=provider_key,
+        )
+        job = self._validate_lifecycle(result, "repository_patch")
+        if job["receipt_id"] != receipt_id:
+            raise ClientError("service returned a different admission receipt")
+        return job
+
     def _provider_job(self, route, job_type, job_id, cancel, result_type) -> dict:
         self._require_lifecycle_id(job_id)
         path = f"{route}/{job_id}"
@@ -375,7 +425,7 @@ class Client:
             headers["AnzerAI-API-Key"] = self.api_key
         limit = (
             MAX_INFERENCE_RESPONSE_BYTES
-            if path.startswith(("/v4/", "/v5/", "/v6/"))
+            if path.startswith(("/v4/", "/v5/", "/v6/", "/v7/"))
             else MAX_RESPONSE_BYTES
         )
         data = None

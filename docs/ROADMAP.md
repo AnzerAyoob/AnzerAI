@@ -8,8 +8,8 @@
 | 3. Authorized job lifecycle | Complete locally | Separate lifecycle jobs, SQLite queue and attempt history, worker reauthorization, fenced leases, retries, and cooperative cancellation. Verification uses offline fixtures. |
 | 4. AI provider abstraction and BYOK | Complete locally | Gemini and OpenRouter adapters, encrypted job-scoped keys, normalized usage and inference probes. Live provider smoke tests are pending. |
 | 5. Repository analysis and planning engine | Complete locally | Versioned caller snapshots, deterministic inventory and selection, validated evidence-grounded plans, and offline worker/API tests. |
-| 6. Controlled coding tools and isolated execution | In progress locally | Strict patch validation and isolated temporary-workspace application (API v6). Branch and pull request delivery, verification commands and end-to-end validation are pending. |
-| 7. Testing and self-repair | Pending | Verification and bounded repair. |
+| 6. Controlled coding tools and isolated execution | Complete locally | Strict patch validation and isolated temporary-workspace application (API v6). Branch and pull request delivery is Phase 8; end-to-end validation is Phase 9. |
+| 7. Testing and self-repair | Complete locally | Workflow verification command on a temporary copy, bounded repair rounds against the same base snapshot (API v7), and verification records in delivery. Live GitHub validation is pending. |
 | 8. GitHub delivery | Complete locally | Issue label and comment triggers admitted by Core, bounded workflow snapshot builder, polling wait command, and branch, commit, and pull request delivery with `GITHUB_TOKEN`. Live GitHub validation is pending. |
 | 9. End-to-end and security validation | Pending | Validate the integrated service and its security boundaries. |
 | 10. Deployment readiness | In progress locally | Operational readiness and release checks. Public bridge gateway with per-key rate limit and Core bridge gate are local; hosting and release checks are pending. |
