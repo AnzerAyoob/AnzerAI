@@ -96,9 +96,10 @@ def response(payload, status=200):
 
 
 class FakeGitHub:
-    def __init__(self, *, baseline=BASELINE, branch_exists=False):
+    def __init__(self, *, baseline=BASELINE, branch_exists=False, branch=BRANCH):
         self.baseline = baseline
         self.branch_exists = branch_exists
+        self.branch = branch
         self.calls = []
 
     def open(self, request, timeout=None):
@@ -116,9 +117,9 @@ class FakeGitHub:
         prefix = "https://api.github.com/repos/example/project"
         if method == "GET" and url == prefix:
             return response({"full_name": "example/project", "default_branch": "main"})
-        if method == "GET" and url == prefix + "/git/ref/heads/" + BRANCH:
+        if method == "GET" and url == prefix + "/git/ref/heads/" + self.branch:
             if self.branch_exists:
-                return response({"ref": "refs/heads/" + BRANCH})
+                return response({"ref": "refs/heads/" + self.branch})
             raise HTTPError(url, 404, "Not Found", Message(), io.BytesIO(b"{}"))
         if method == "GET" and url.startswith(prefix + "/contents/src/app.py?ref="):
             content = base64.b64encode(self.baseline.encode()).decode()
