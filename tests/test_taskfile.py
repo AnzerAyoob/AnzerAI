@@ -218,7 +218,8 @@ class TaskFileTests(unittest.TestCase):
         self.assertEqual(ref, {"ref": "refs/heads/" + TASK_BRANCH, "sha": "3" * 40})
         self.assertEqual(pull["title"], "AnzerAI: task #9")
         self.assertIn(
-            "- Task file (emptied in this pull request): `anzerai-task.md`", pull["body"]
+            "- Task file (emptied in this pull request): `anzerai-task.md`",
+            pull["body"],
         )
         self.assertIn("- Result notes: `anzerai-task.result.md`", pull["body"])
         self.assertNotIn("Fixes #", pull["body"])
