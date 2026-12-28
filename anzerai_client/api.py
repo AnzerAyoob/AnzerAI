@@ -135,11 +135,11 @@ class Client:
         }:
             raise ClientError("invalid repository")
         if (
-            kind not in ("issue", "pull_request")
+            kind not in ("issue", "pull_request", "task")
             or type(number) is not int
             or not 1 <= number <= 2**31 - 1
         ):
-            raise ClientError("invalid issue or pull request reference")
+            raise ClientError("invalid issue, pull request or task reference")
         if self.github and idempotency_key is not None:
             raise ClientError("GitHub submissions are deduplicated by workflow run")
         if not self.github and not IDEMPOTENCY_KEY.fullmatch(idempotency_key or ""):
@@ -516,7 +516,7 @@ def valid_reference(record: dict) -> bool:
         and bool(REPOSITORY.fullmatch(repository))
         and repository.split("/")[1] not in {".", ".."}
         and repository == repository.lower()
-        and record["kind"] in ("issue", "pull_request")
+        and record["kind"] in ("issue", "pull_request", "task")
         and type(record["number"]) is int
         and 1 <= record["number"] <= 2**31 - 1
     )
