@@ -62,7 +62,6 @@ Add these GitHub Actions secrets and variables once:
 | `ANZERAI_PROVIDER` | variable | `gemini` or `openrouter` |
 | `ANZERAI_MODEL` | variable | An approved model ID |
 | `ANZERAI_VERIFY_COMMAND` | variable | Optional shell command that tests the patch, for example `python3 -m unittest discover -s tests` |
-
 | `ANZERAI_TASK_FILE` | variable | Optional markdown task file path for task-file runs, for example `anzerai-task.md` |
 
 The job needs `contents: write`, `pull-requests: write` and `id-token: write`. Keep the job on a GitHub-hosted runner and pin the public client commit. The job reads repository files for the snapshot. It runs repository code only in the optional verification step, on a temporary copy with a clean environment. The provider key is exposed only to the submit and verification steps; the `GITHUB_TOKEN` is exposed only to the delivery step.
