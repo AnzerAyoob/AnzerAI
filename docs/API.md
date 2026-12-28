@@ -54,4 +54,18 @@ Errors use `{"error":"code"}`: unknown or foreign source jobs return 404, a chan
 
 ## Issue delivery commands
 
-Phase 8 adds local workflow commands that do not call Core directly for snapshot or delivery steps. `snapshot-write` builds `snapshot.json` from the current checkout. `wait-execution-github` polls a v6 job and prints the final result document. `deliver-github` reads that document, applies the strict patch to baseline files fetched from GitHub at the base revision, verifies all recorded hashes, creates a branch and commit, and opens a pull request with `GITHUB_TOKEN`. See [issue trigger and delivery](DELIVERY.md).
+Phase 8 adds local workflow commands that do not call Core directly for snapshot or delivery steps. `snapshot-write` builds `snapshot.json` from the current checkout; repeat `--skip PATH` to leave files out. `wait-execution-github` polls a v6 job and prints the final result document. `deliver-github` reads that document, applies the strict patch to baseline files fetched from GitHub at the base revision, verifies all recorded hashes, creates a branch and commit, and opens a pull request with `GITHUB_TOKEN`. See [issue trigger and delivery](DELIVERY.md).
+
+## Task-file target
+
+A GitHub workflow can submit `kind` `task` with a positive run number instead of an issue. Core admits it for `workflow_dispatch` and `push` events only, with run title `anzerai-v2:task:N`, the pinned workflow, an allowed actor role and the default branch. No issue or pull request is fetched. The job type and v5, v6 and v7 routes stay the same.
+
+The local commands for a task file are:
+
+~~~sh
+python3.12 -m anzerai_client task-read --file anzerai-task.md --output task.txt
+python3.12 -m anzerai_client submit-github --repository "$GITHUB_REPOSITORY" --kind task --number "$RUN_NUMBER"
+python3.12 -m anzerai_client deliver-github JOB_ID --result result.json --summary anzerai-task.result.md --task-file anzerai-task.md
+~~~
+
+`task-read` validates the markdown path and 1900 byte limit, copies the prompt to `task.txt`, and prints the derived result file path. `deliver-github --summary PATH --task-file PATH` adds the result markdown and empties the task file in the pull request commit. See [task files](TASK_FILES.md).
